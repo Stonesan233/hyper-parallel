@@ -1,0 +1,128 @@
+# WALL-OSS-0.5 through Hyper-Parallel's DiTTrainer.
+# 16 dies = 8 physical Ascend A3 cards. Edit paths for the local assets.
+model:
+  _target_: hyper_parallel.models.HyperAutoModelForDiT.from_pretrained
+  pretrained_model_name_or_path: /output_mem/weights_hp
+  model_type: wall_oss
+  train_config_path: /workspace/wall_oss_train.yaml
+  attn_implementation: sdpa
+model_init_dtype: float32
+training:
+  train_iters: 500
+  train_samples: null
+  eval_iters: 0
+  global_batch_size: 256
+  micro_batch_size: 4
+  backend: hccl
+  init_device: meta
+  loss_aggregation: rank_average
+  max_grad_norm: 1.0
+  seed: 10222
+  enable_full_determinism: false
+  gc_steps: 100
+  logging_steps: 1
+  lr_scheduler_iters: 500
+accelerator:
+  tp_size: 1
+  cp_size: 1
+  ep_size: 1
+  pp_size: 1
+  sequence_parallel: false
+  loss_parallel: false
+fsdp_config:
+  dp_shard_size: 16
+  edp_shard_size: 1
+  replicate_params: []
+  mix_precision:
+    param_dtype: bfloat16
+    reduce_dtype: bfloat16
+    cast_forward_inputs: false
+    custom_params:
+      "*layernorm*":
+        param_dtype: float32
+        reduce_dtype: float32
+      "model.norm*":
+        param_dtype: float32
+        reduce_dtype: float32
+      "action_preprocessor.*":
+        param_dtype: float32
+        reduce_dtype: float32
+  reshard_after_forward: false
+  reshard_after_backward: false
+  requires_grad_sync: false
+  forward_prefetch_depth: 2
+  backward_prefetch_depth: 0
+  comm_fusion: false
+mixed_precision:
+  enabled: false
+activation_checkpoint:
+  mode: 'off'
+compile:
+  enabled: false
+  mode: default
+  fullgraph: false
+  dynamic: false
+  backend: null
+  options: {}
+  dynamo_cache_size_limit: 256
+dataset:
+  _target_: hyper_parallel.models.wall_oss.adapter.data.WallOSSDataset
+  train_config_path: /workspace/wall_oss_train.yaml
+  data_config:
+    max_seq_len: 1
+  loader_options:
+    num_workers: 4
+    pin_memory: true
+    prefetch_factor: 2
+dataloader:
+  _target_: hyper_parallel.models.wall_oss.adapter.data.build_dataloader
+  collate_fn:
+    _target_: hyper_parallel.models.wall_oss.adapter.data.WallOSSCollator
+  get_batch:
+    _target_: hyper_parallel.models.wall_oss.adapter.data.WallOSSBatch
+    source_type: offline
+  sampler_type: cyclic
+  data_rearrange_map: null
+  data_sharding: false
+  use_background_prefetcher: false
+optimizer:
+  _target_: hyper_parallel.components.optim.AdamW
+  no_decay_params: []
+  adamw_config:
+    adamw_lr: 5.0e-05
+    adamw_weight_decay: 1.0e-08
+    adamw_betas:
+    - 0.9
+    - 0.95
+    adamw_eps: 1.0e-08
+  fp32_main_params: false
+lr_scheduler:
+  _target_: hyper_parallel.components.optim.MultiLRScheduler
+  lr_decay_style: cosine
+  lr_config:
+    lr: 5.0e-05
+    min_lr: 1.0e-06
+    lr_warmup_steps: 0
+    lr_decay_ratio: 1.0
+checkpoint:
+  save_ckpt: false
+  checkpoint_dir: ./outputs/wall_oss/checkpoints
+  save_steps: 1
+  save_epochs: 0
+  is_async: false
+  is_peft: false
+  save_optimizer: true
+  save_train_state: true
+  save_extra_state_per_rank: true
+  restore_from: null
+  restore_optimizer: true
+  restore_train_state: true
+peft: null
+loss_fn:
+  _target_: hyper_parallel.models.wall_oss.adapter.loss.WallOSSLoss
+memory:
+  enable: false
+  start_step: 1
+  end_step: 3
+  save_path: ./outputs/wall_oss/memory_snapshot
+  dump_ranks: [0]

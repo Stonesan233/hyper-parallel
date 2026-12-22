@@ -541,6 +541,7 @@ def _materialize_and_load_model(
     load_base_model: bool,
     pretrained_path: Optional[str],
     weights_mapping: Any,
+    checkpoint_initializers: Optional[Any] = None,
 ) -> nn.Module:
     """Materialize model storage and load or initialize meta-device weights."""
     timers = get_timers()
@@ -583,8 +584,11 @@ def _materialize_and_load_model(
                 missing_keys=load_report.missing_keys,
                 unexpected_keys=load_report.unexpected_keys,
             )
+        initializers = dict(make_lora_initializers(lora_state))
+        if checkpoint_initializers:
+            initializers.update(checkpoint_initializers)
         load_report = _finalize_model_loading(
-            model, load_report, strict=True, parameter_initializers=make_lora_initializers(lora_state),
+            model, load_report, strict=True, parameter_initializers=initializers,
         )
         model._hp_checkpoint_load_report = load_report  # pylint: disable=protected-access
         reason = "checkpoint_load"
@@ -832,6 +836,7 @@ def apply_model_infrastructure(
     validate_placement: bool = False,
     low_precision_config: Optional[Any] = None,
     model_init_dtype: Optional[Literal["float16", "bfloat16", "float32"]] = None,
+    checkpoint_initializers: Optional[Any] = None,
     **kwargs: Any,
 ) -> nn.Module:
     """Apply sharding, activation wrappers, FSDP2, initialization and compilation.
@@ -914,7 +919,8 @@ def apply_model_infrastructure(
 
     model = _materialize_and_load_model(
         model, is_meta_device=is_meta_device, device=device,
-        load_base_model=load_base_model, pretrained_path=pretrained_path, weights_mapping=weights_mapping,
+        load_base_model=load_base_model, pretrained_path=pretrained_path,
+        weights_mapping=weights_mapping, checkpoint_initializers=checkpoint_initializers,
     )
 
     _finalize_materialized_model(model, model_init_dtype, external)

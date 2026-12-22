@@ -624,6 +624,10 @@ class HyperAutoModelForDiT(_BaseHyperAutoModelClass):
             else:
                 build_from_config = getattr(provider, "build_from_config", provider.build_model)
                 model = build_from_config(config)
+        checkpoint_initializers = None
+        initializer_provider = getattr(provider, "checkpoint_initializers", None)
+        if callable(initializer_provider) and checkpoint_path is not None:
+            checkpoint_initializers = initializer_provider(model)
         model = apply_model_infrastructure(
             model,
             mesh=distributed_setup.mesh_context,
@@ -640,6 +644,7 @@ class HyperAutoModelForDiT(_BaseHyperAutoModelClass):
             distributed_setup=distributed_setup,
             activation_checkpoint=activation_checkpoint,
             model_init_dtype=model_init_dtype,
+            checkpoint_initializers=checkpoint_initializers,
         )
         model.train()
         return model
