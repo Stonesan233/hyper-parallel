@@ -119,6 +119,24 @@ port (4/4/4, MFU 5.26%, step 5.99 s, HBM ~50 GB), and uses less HBM because
 the framework keeps weights in FP32 shards and uses its own prefetch/reshard
 runtime.
 
+### 500-step run
+
+16 dies, 4/4/4, global batch 256, LIBERO episodes 0-599 (600 episodes),
+`train_iters=500`, `lr_scheduler_iters=500`, `lr` cosine 5e-5 -> 1e-6,
+`checkpoint.save_ckpt=false`:
+
+- Completed all 500 optimizer steps.
+- Final loss `0.0247862`; first-20 mean `0.172211`; last-50 mean `0.025343`;
+  last-20 mean `0.023844`; no NaN.
+- Mean `performance/step_time` over steps 100-500: **5.419 s**;
+  **MFU 5.83%**; **47.24 samples/s**.
+- Max allocated HBM 42.42 GB; max reserved 44.60 GB.
+- Loss window means: steps 1-99 `0.0944`, 100-299 `0.0424`, 300-500 `0.0287`.
+
+The 500-step log is in the migration evidence directory
+(`hyper_parallel_wall_oss_500step.log`). Checkpoint saving is disabled in the
+recipe; set `checkpoint.save_ckpt: true` if a resumable checkpoint is needed.
+
 ## Limitations
 
 - The generic `DiTTrainer` still has no wall-oss-specific MFU logger; MFU is
