@@ -88,7 +88,9 @@ checkpoint (WALL-OSS-0.5 omits `action_preprocessor.propri_proj.weight`).
 python -m hyper_parallel.models.wall_oss.scripts.pad_checkpoint \
   /workspace/weights/model.safetensors /output_mem/weights_hp/model.safetensors
 
-# 8-step smoke (16 processes)
+# 8-step smoke (16 processes). For the 16-episode probe set
+# data.lerobot_config.episodes to 0-15 in the run config; the 600-episode
+# config also runs but spends longer building the dataset.
 TRAIN_CONFIG=hyper_parallel/models/wall_oss/recipes/train.yaml \
   bash hyper_parallel/models/wall_oss/recipes/run.sh --training.train_iters=8
 
