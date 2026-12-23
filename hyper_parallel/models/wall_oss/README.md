@@ -71,10 +71,15 @@ checkpoint (WALL-OSS-0.5 omits `action_preprocessor.propri_proj.weight`).
 - A3-004, 8 physical cards / 16 dies, CANN 9.2.5, driver 26.1.3,
   torch 2.10.0, torch_npu 2.10.0.post7.
 - wall-x is not vendored. Set `WALL_X_PATH` (default `/workspace/repo/wall-x`)
-  or install wall_x; the provider adds it to `sys.path`.
+  or install wall_x; the provider adds it to `sys.path`. Apply the latest
+  `wall-oss-0.5-npu.patch` first: the results below use the vision fused
+  attention plus fused SwiGLU/RMSNorm, float32 ArgSort and CPU-side vision
+  window index.
 - Install Hyper-Parallel with `pip install -e . --no-deps`; the run also needs
   `torchdata`, `ftfy`, `pybind11`, `omegaconf` (the offline dataset builder
   JIT-compiles a pybind11 helper).
+- `compile.enabled` stays false in the recipe: this CANN 9.2.5 image has no
+  triton-ascend, so both the default NPU Inductor and DVM backends fail.
 
 ## Prepare checkpoint and run
 
@@ -97,30 +102,32 @@ The run-specific WALL-OSS YAML is `/workspace/wall_oss_train.yaml` (the
 
 ## Results (A3-004, 4/4/4, 16 dies)
 
-> Note: the 8-step/500-step numbers below were measured with the wall-x patch before the vision fused attention change. The same 4/4/4 8-step config with the new patch reaches **MFU 10.32%, FPS 83.81, StepTime 3.054s, final loss 0.167187**; the Hyper-Parallel 8/500-step runs should be re-run with the new wall-x patch.
-
+> These results use the current wall-x NPU patch (vision `npu_fusion_attention`
+> TND, fused SwiGLU/RMSNorm, float32 ArgSort for MoE routing and vision window
+> inverse, CPU-side vision window index). The Hyper-Parallel recipe itself is
+> unchanged.
 
 8-step smoke, 16 episodes, driver 26.1.3, `model_init_dtype=float32`:
 
 | step | step_time (s) | loss | max allocated (GB) |
 | ---: | ---: | ---: | ---: |
-| 1 | 16.45 | 0.3239 | 40.44 |
-| 2 | 5.65 | 0.2175 | 42.41 |
-| 3 | 5.43 | 0.2067 | 42.41 |
-| 4 | 5.49 | 0.1569 | 42.41 |
-| 5 | 5.41 | 0.1406 | 42.41 |
-| 6 | 5.42 | 0.1559 | 42.41 |
-| 7 | 5.46 | 0.1454 | 42.41 |
-| 8 | 5.42 | 0.1708 | 42.41 |
+| 1 | 12.07 | 0.2851 | 24.56 |
+| 2 | 2.50 | 0.2189 | 26.58 |
+| 3 | 2.41 | 0.2226 | 26.58 |
+| 4 | 2.39 | 0.1798 | 26.58 |
+| 5 | 2.36 | 0.1514 | 26.58 |
+| 6 | 2.32 | 0.1537 | 26.58 |
+| 7 | 2.27 | 0.1701 | 26.58 |
+| 8 | 2.29 | 0.1467 | 26.58 |
 
-Steady state (last 4 steps) averages **5.43 s/step**, **MFU ~5.82%** using the
+Steady state (last 4 steps) averages **2.31 s/step**, **MFU 13.70%** using the
 model's 111.893 TFLOPs/die estimate and the A3 dense BF16 Cube peak
-353.8944 TFLOPS/die; **~47.1 samples/s**.
+353.8944 TFLOPS/die; **110.91 samples/s**. Max allocated HBM is 26.58 GB.
 
-This is ~10.8% higher MFU than the wall-oss FSDP2 Hyper-Parallel-style
-port (4/4/4, MFU 5.26%, step 5.99 s, HBM ~50 GB), and uses less HBM because
-the framework keeps weights in FP32 shards and uses its own prefetch/reshard
-runtime.
+This is ~11.8% higher MFU than the wall-oss FSDP2 port with the same final
+wall-x optimizations (4/4/4, 8-step MFU 12.25%, step 2.58 s, HBM ~34 GB), with
+lower HBM due to the framework's FSDP sharding/prefetch/reshard layout. The
+earlier pre-fusion 8-step/500-step measurements (5.82%/5.83%) are superseded.
 
 ### 500-step run
 
@@ -128,16 +135,18 @@ runtime.
 `train_iters=500`, `lr_scheduler_iters=500`, `lr` cosine 5e-5 -> 1e-6,
 `checkpoint.save_ckpt=false`:
 
-- Completed all 500 optimizer steps.
-- Final loss `0.0247862`; first-20 mean `0.172211`; last-50 mean `0.025343`;
-  last-20 mean `0.023844`; no NaN.
-- Mean `performance/step_time` over steps 100-500: **5.419 s**;
-  **MFU 5.83%**; **47.24 samples/s**.
-- Max allocated HBM 42.42 GB; max reserved 44.60 GB.
-- Loss window means: steps 1-99 `0.0944`, 100-299 `0.0424`, 300-500 `0.0287`.
+- Completed all 500 optimizer steps. The framework's cyclic sampler cycles the
+  1855 micro-batches from 600 episodes; the base wall-x trainer would need 700
+  episodes for a one-epoch 500-step run.
+- Final loss `0.0236181`; first-20 mean `0.15734877`; last-50 mean `0.02282978`;
+  last-20 mean `0.0220715`; no NaN.
+- Mean `performance/step_time` over steps 100-500: **2.2615 s**;
+  **MFU 13.98%**; **113.20 samples/s**.
+- Max allocated HBM 26.59 GB; max reserved 28.53 GB.
+- Loss window means: steps 1-99 `0.07805`, 100-299 `0.03943`, 300-500 `0.02638`.
 
 The 500-step log is in the migration evidence directory
-(`hyper_parallel_wall_oss_500step.log`). Checkpoint saving is disabled in the
+(`hp_wallx_p1_500step/hp_500_wallx_p1.log`). Checkpoint saving is disabled in the
 recipe; set `checkpoint.save_ckpt: true` if a resumable checkpoint is needed.
 
 ## Limitations
