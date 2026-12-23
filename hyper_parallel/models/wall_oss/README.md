@@ -97,6 +97,9 @@ The run-specific WALL-OSS YAML is `/workspace/wall_oss_train.yaml` (the
 
 ## Results (A3-004, 4/4/4, 16 dies)
 
+> Note: the 8-step/500-step numbers below were measured with the wall-x patch before the vision fused attention change. The same 4/4/4 8-step config with the new patch reaches **MFU 10.32%, FPS 83.81, StepTime 3.054s, final loss 0.167187**; the Hyper-Parallel 8/500-step runs should be re-run with the new wall-x patch.
+
+
 8-step smoke, 16 episodes, driver 26.1.3, `model_init_dtype=float32`:
 
 | step | step_time (s) | loss | max allocated (GB) |
