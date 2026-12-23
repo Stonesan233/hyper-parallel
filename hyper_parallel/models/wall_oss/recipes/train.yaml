@@ -12,7 +12,7 @@ training:
   train_samples: null
   eval_iters: 0
   global_batch_size: 256
-  micro_batch_size: 4
+  micro_batch_size: 16
   backend: hccl
   init_device: meta
   loss_aggregation: rank_average

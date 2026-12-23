@@ -100,9 +100,9 @@ bash hyper_parallel/models/wall_oss/recipes/run.sh
 ```
 
 The run-specific WALL-OSS YAML is `/workspace/wall_oss_train.yaml` (the
-4/4/4, 600-episode config for the 500-step run).
+micro batch 16 (recipe default since 2026-12-23), 600-episode config for the 500-step run).
 
-## Results (A3-004, 4/4/4, 16 dies)
+## Results (A3-004, 16 dies)
 
 > These results use the current wall-x NPU patch (vision `npu_fusion_attention`
 > TND, fused SwiGLU/RMSNorm, float32 ArgSort for MoE routing and vision window
@@ -150,6 +150,33 @@ earlier pre-fusion 8-step/500-step measurements (5.82%/5.83%) are superseded.
 The 500-step log is in the migration evidence directory
 (`hp_wallx_p1_500step/hp_500_wallx_p1.log`). Checkpoint saving is disabled in the
 recipe; set `checkpoint.save_ckpt: true` if a resumable checkpoint is needed.
+
+### 16/1/4 update (2026-12-23, recipe default)
+
+Re-profile of the optimized wall-x path showed the base trainer was host-dispatch
+bound (~42% device busy, ~15.8k kernels <20us per micro-iter). The same lever
+applies here: `micro_batch_size: 16` with accumulation 1 (global batch still 256)
+spreads fixed dispatch overhead over 4x more work per kernel. The recipe now
+defaults to 16/1/4.
+
+500-step run (600 episodes cyclic, steps 100-500, `num_workers=4`):
+
+- Mean `performance/step_time` **1.8275 s**; **MFU 17.30%**; **140.08 samples/s**;
+  final loss `0.0228`; max allocated 42.38 GB (max reserved 51.17 GB); no NaN.
+- Distribution is uneven: from step 41 onward every 4th step shows a ~4.2 s
+  data-side stall (108 occurrences). Excluding those, clean steps average
+  **1.263 s** -> **MFU 25.02%** / 202.6 samples/s.
+- `num_workers` 4 -> 8 (120-iter A/B) does **not** remove the stalls; suspected
+  per-episode video decode / pin bottleneck inside the HP dataloader path (the
+  base wall-x trainer at 16/1 shows no such periodic stalls, 1.359 s steady).
+  HP's compute path at 16/1 is faster than the base trainer; it is currently
+  feed-limited. Fixing the dataloader stall is the next HP-side optimization.
+- The 4/4/4 rows above (13.70% / 13.98%) are kept as history.
+- Note: the raw 500-step log for this run was overwritten by the 120-iter
+  `num_workers` A/B (run.sh redirects `output/hyper_oss.log`); the parsed
+  summary is archived as `hp_wallx_16p1/hp_16p1_500step_summary.json` and the
+  120-iter log as `hp_wallx_16p1/hp_120_nw8.log` in the migration evidence
+  directory.
 
 ## Limitations
 
