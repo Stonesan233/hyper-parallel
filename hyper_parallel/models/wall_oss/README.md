@@ -166,17 +166,36 @@ defaults to 16/1/4.
 - Distribution is uneven: from step 41 onward every 4th step shows a ~4.2 s
   data-side stall (108 occurrences). Excluding those, clean steps average
   **1.263 s** -> **MFU 25.02%** / 202.6 samples/s.
-- `num_workers` 4 -> 8 (120-iter A/B) does **not** remove the stalls; suspected
-  per-episode video decode / pin bottleneck inside the HP dataloader path (the
-  base wall-x trainer at 16/1 shows no such periodic stalls, 1.359 s steady).
-  HP's compute path at 16/1 is faster than the base trainer; it is currently
-  feed-limited. Fixing the dataloader stall is the next HP-side optimization.
+- Root cause of the stalls: worker starvation. Raising the recipe's
+  `loader_options` to `num_workers: 12, prefetch_factor: 4` (the knob that
+  actually feeds HP's FixedBatchDataLoader - the wall-x yaml `num_workers`
+  is NOT used by the HP path) removes the periodic 4.2 s stalls.
+- Re-run 500-step with `num_workers 12 / prefetch 4`: **MFU 18.68%, 151.24
+  samples/s, 1.6927 s/step** (steps 100-500, spikes 108 -> 3), final
+  last-20 mean loss 0.02348, no NaN. The recipe now defaults to
+  `num_workers: 12, prefetch_factor: 4`.
+- Correction: the earlier "clean-step MFU 25.02%" (1.263 s steps) was a
+  prefetch-buffer artifact - those steps were served from pre-decoded
+  buffers. The sustained data path carries a ~0.4 s/step serialized
+  component that is insensitive to worker count (4->12) and to `pin_memory`;
+  suspected per-batch single-worker build with AV1 video decode
+  (~112 ms/sample) or main-process collation. HP-side future work.
+- `pin_memory: false` measured 17.80% vs 17.52% on 120 iters - within noise;
+  kept `true`.
 - The 4/4/4 rows above (13.70% / 13.98%) are kept as history.
-- Note: the raw 500-step log for this run was overwritten by the 120-iter
-  `num_workers` A/B (run.sh redirects `output/hyper_oss.log`); the parsed
-  summary is archived as `hp_wallx_16p1/hp_16p1_500step_summary.json` and the
-  120-iter log as `hp_wallx_16p1/hp_120_nw8.log` in the migration evidence
-  directory.
+- Raw 500-step log archived as `hp_wallx_16p1/hp_500_16p1_nw12.log`, parsed
+  summaries and the A/B logs in the same evidence directory.
+
+### torch.compile toolchain check (2026-12-23)
+
+`triton-ascend 3.6.0.post3` was installed (wheel transferred manually; the
+container network cannot pull 352 MB). The small-MLP `torch.compile` probe
+now **passes** on this torch_npu/CANN combination (previously
+`Device npu not supported` / `TritonMissing`). Wiring compile into the model
+still fails: dynamo crashes tracing the P1 `torch_npu.npu_swiglu` call
+(`TypeError: '>=' not supported between NoneType and tuple`). Registering
+the torch_npu fused ops as `torch.library` custom ops is the prerequisite
+before any model-level compile; left as future work.
 
 ## Limitations
 
