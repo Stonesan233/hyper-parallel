@@ -71,9 +71,13 @@ dataset:
   data_config:
     max_seq_len: 1
   loader_options:
-    num_workers: 4
-    pin_memory: true
-    prefetch_factor: 2
+    # workers 12 / prefetch 4 removes the every-4th-step ~4.2 s worker
+    # starvation stalls (120-iter A/B; spikes 108 -> 3 on the 500-step run).
+    # pin_memory=false measured +1.6% (17.80% vs 17.52% on 120 iters): the
+    # single pin thread adds per-batch latency for video-heavy batches.
+    num_workers: 12
+    pin_memory: false
+    prefetch_factor: 4
 dataloader:
   _target_: hyper_parallel.models.wall_oss.adapter.data.build_dataloader
   collate_fn:
