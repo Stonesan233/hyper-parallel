@@ -197,6 +197,20 @@ still fails: dynamo crashes tracing the P1 `torch_npu.npu_swiglu` call
 the torch_npu fused ops as `torch.library` custom ops is the prerequisite
 before any model-level compile; left as future work.
 
+## Comparison with the wall-x base trainer
+
+The wall-x base trainer (16/1/4 + `WALLX_FSDP_GROUP=6` unit grouping)
+now reaches **500-step MFU 23.77% / 1.330 s** on the same hardware,
+ahead of this integration's 18.68% / 1.6927 s. Two structural reasons:
+
+- The wall-x patch's FSDP unit grouping does not apply here: this
+  integration declares its own wrap units via `fsdp_wrap_modules`
+  (per decoder layer / vision block / action leaf) and never calls
+  wall-x `convert_to_fsdp`. Porting the LayerGroup grouping to the
+  adapter is HP-side work.
+- The data path carries a ~0.4 s/step serialized component (insensitive
+  to worker count and pin_memory) that the base trainer does not have.
+
 ## Limitations
 
 - The generic `DiTTrainer` still has no wall-oss-specific MFU logger; MFU is
