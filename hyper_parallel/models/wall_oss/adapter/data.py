@@ -83,3 +83,27 @@ class WallOSSBatch(DiTBatch):
         if source_type != "offline":
             raise ValueError("WALL-OSS LeRobot is an offline mapping source")
         super().__init__(mesh_context, device, pp_shared_data)
+        import time as _time
+
+        self._t = _time
+        self._wait_total = 0.0
+        self._wait_max = 0.0
+        self._wait_n = 0
+
+    def __call__(self, data_iterator: Any) -> dict[str, Any]:
+        t0 = self._t.perf_counter()
+        batch = next(data_iterator)
+        dt = self._t.perf_counter() - t0
+        self._wait_total += dt
+        self._wait_max = max(self._wait_max, dt)
+        self._wait_n += 1
+        if self._wait_n % 20 == 0:
+            import logging
+
+            logging.getLogger(__name__).info(
+                "[data-wait] n=%d mean=%.3fs max=%.3fs",
+                self._wait_n,
+                self._wait_total / self._wait_n,
+                self._wait_max,
+            )
+        return batch
