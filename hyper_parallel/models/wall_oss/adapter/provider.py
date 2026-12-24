@@ -30,6 +30,48 @@ class WallOSSAdapter(Qwen2_5Adapter):
         return WallOSSForActionTraining
 
 
+def _regroup_fsdp_units(model: Any, group_n: int) -> None:
+    """Rebuild decoder-layer / vision-block lists as groups of ``group_n``.
+
+    Each FSDP unit issues one reduce-scatter (+ all-gather back for the
+    full-param optimizer) per step; on Ascend AICPU those collectives are
+    launch-cost dominated, so coarse units cut the per-step collective
+    count ~group_n x. The wall-x forward already dispatches through the
+    LayerGroup containers (same code path as the base trainer's
+    WALLX_FSDP_GROUP). Checkpoint keys are unaffected on the wall-x side;
+    the loader mapping is validated by the load report / first-step loss.
+    """
+    import torch.nn as nn
+
+    inner = getattr(model, "model", None)
+    make_groups = getattr(model, "_make_text_layer_groups", None)
+    if inner is not None and hasattr(inner, "layers") and callable(make_groups):
+        n_units = make_groups(inner, group_n)
+        _LOGGER.info("[wall_oss-perf] text layers regrouped: %d units", n_units)
+    visual = getattr(model, "visual", None)
+    if visual is not None and hasattr(visual, "blocks"):
+        from wall_x.model.qact.qwen2_5.modeling_qwen2_5_vl import (
+            Qwen2_5_VLVisionBlockGroup,
+        )
+
+        blocks = list(visual.blocks)
+        fullatt = list(getattr(visual, "fullatt_block_indexes", []))
+        groups = nn.ModuleList()
+        for start in range(0, len(blocks), group_n):
+            chunk = blocks[start : start + group_n]
+            groups.append(
+                Qwen2_5_VLVisionBlockGroup(
+                    chunk,
+                    list(range(start, start + len(chunk))),
+                    fullatt,
+                )
+            )
+        visual.blocks = groups
+        _LOGGER.info(
+            "[wall_oss-perf] vision blocks regrouped: %d units", len(groups)
+        )
+
+
 class WallOSSModelProvider:
     """Build the authoritative wall_x graph for Hyper-Parallel's DiTTrainer."""
 
@@ -148,6 +190,9 @@ class WallOSSModelProvider:
         # embeddings to the processor length (which differs from the released
         # checkpoint) and installs inference-only normalizer modules. The
         # generic Hyper-Parallel checkpoint loader owns weights loading.
+        group_n = int(os.environ.get("WALL_OSS_FSDP_GROUP", "6") or 0)
+        if group_n > 1:
+            _regroup_fsdp_units(model, group_n)
         if hasattr(model, "enable_input_require_grads"):
             model.enable_input_require_grads()
         from .registration import MODEL_ADAPTER_SPEC  # pylint: disable=import-outside-toplevel
