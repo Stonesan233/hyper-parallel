@@ -232,6 +232,18 @@ LayerGroup unit grouping plus per-step data-wait instrumentation:
 - `[data-wait]` instrumentation in `WallOSSBatch.__call__` logs the
   per-step loader wait (mean ~0.18 s over 120/500-step runs).
 
+### Data-wait diagnosis summary (wall_oss-perf)
+
+Measured per-step loader wait: **~0.18 s** (instrumented in
+`WallOSSBatch.__call__`). Ruled out by direct experiment: decode cost
+(70 ms/item, random-episode == sequential), worker count (4 vs 12),
+`use_background_prefetcher`, sampler generator vs materialized list,
+`/dev/shm` capacity (1 TB). `pin_memory: false` recovers ~1.6%
+(recipe now defaults to false). The remaining wait sits inside the
+torch/torchdata multiprocess loader scheduling for this
+video-batch workload; the instrumentation plus exclusion matrix is
+packaged as issue material for the framework owners.
+
 ## Limitations
 
 - The generic `DiTTrainer` still has no wall-oss-specific MFU logger; MFU is
