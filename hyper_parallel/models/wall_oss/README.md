@@ -211,6 +211,27 @@ ahead of this integration's 18.68% / 1.6927 s. Two structural reasons:
 - The data path carries a ~0.4 s/step serialized component (insensitive
   to worker count and pin_memory) that the base trainer does not have.
 
+## wall_oss-perf: FSDP unit grouping port (null result)
+
+This branch carries the experimental port of the wall-x base trainer's
+LayerGroup unit grouping plus per-step data-wait instrumentation:
+
+- `WALL_OSS_FSDP_GROUP=N` (default off): rebuilds decoder-layer /
+  vision-block lists as LayerGroups of N in `build_model`; the framework's
+  FSDP discovery then wraps whole groups (verified: 19 child units vs ~75,
+  `Applied FSDP2 to 19 child units`). Loading requires a key-regrouped
+  checkpoint: `python -m hyper_parallel.models.wall_oss.scripts.regroup_checkpoint`
+  (824/1061 keys move; validated by load report + healthy loss curve).
+- **Measured result: no gain.** 500-step MFU 18.65% / 1.6954 s vs 18.68% /
+  1.6927 s ungrouped (statistically identical). Conclusion: the HP path's
+  step time is not bound by per-unit collective count the way the wall-x
+  base trainer was (its +2.2% there). The measured HP step composition:
+  ~0.18 s data wait (torchdata iterator round-trip; insensitive to
+  num_workers 4->12, pin_memory, and use_background_prefetcher) + ~0.35 s
+  other framework overhead vs the base trainer.
+- `[data-wait]` instrumentation in `WallOSSBatch.__call__` logs the
+  per-step loader wait (mean ~0.18 s over 120/500-step runs).
+
 ## Limitations
 
 - The generic `DiTTrainer` still has no wall-oss-specific MFU logger; MFU is

@@ -190,7 +190,7 @@ class WallOSSModelProvider:
         # embeddings to the processor length (which differs from the released
         # checkpoint) and installs inference-only normalizer modules. The
         # generic Hyper-Parallel checkpoint loader owns weights loading.
-        group_n = int(os.environ.get("WALL_OSS_FSDP_GROUP", "6") or 0)
+        group_n = int(os.environ.get("WALL_OSS_FSDP_GROUP", "0") or 0)
         if group_n > 1:
             _regroup_fsdp_units(model, group_n)
         if hasattr(model, "enable_input_require_grads"):
